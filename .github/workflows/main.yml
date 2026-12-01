@@ -40,15 +40,17 @@ jobs:
 
       - name: Copy gradle.properties into project root
         run: |
-          # gradle.properties lives at repo root, project may be in a subfolder after extraction
           if [ -f "$GITHUB_WORKSPACE/gradle.properties" ]; then
-            cp $GITHUB_WORKSPACE/gradle.properties $PROJECT_ROOT/gradle.properties
-            echo "Copied gradle.properties to $PROJECT_ROOT"
-          else
-            echo "No gradle.properties at repo root, skipping"
+            cp $GITHUB_WORKSPACE/gradle.properties ${{ env.PROJECT_ROOT }}/gradle.properties
+            echo "Copied gradle.properties"
           fi
-        env:
-          PROJECT_ROOT: ${{ env.PROJECT_ROOT }}
+
+      - name: Fix sora-editor group ID casing in build.gradle.kts
+        run: |
+          GRADLE=${{ env.PROJECT_ROOT }}/app/build.gradle.kts
+          sed -i 's|io.github.rosemoe.sora-editor|io.github.Rosemoe.sora-editor|g' "$GRADLE"
+          echo "Fixed group ID — current sora-editor lines:"
+          grep "sora-editor" "$GRADLE"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
