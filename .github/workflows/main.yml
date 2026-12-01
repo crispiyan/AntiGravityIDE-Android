@@ -21,11 +21,16 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Install Gradle 8.4 and generate wrapper
+      - name: Install Gradle 8.4
         run: |
           wget -q https://services.gradle.org/distributions/gradle-8.4-bin.zip -O /tmp/gradle.zip
           unzip -q /tmp/gradle.zip -d /tmp/gradle
-          /tmp/gradle/gradle-8.4/bin/gradle wrapper --gradle-version 8.4 --distribution-type bin
+          echo "/tmp/gradle/gradle-8.4/bin" >> $GITHUB_PATH
+
+      - name: Generate Gradle wrapper
+        working-directory: ${{ github.workspace }}
+        run: |
+          gradle wrapper --gradle-version 8.4 --distribution-type bin
           chmod +x gradlew
 
       - name: Cache Gradle
@@ -38,6 +43,7 @@ jobs:
           restore-keys: gradle-
 
       - name: Build Debug APK
+        working-directory: ${{ github.workspace }}
         run: ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK
