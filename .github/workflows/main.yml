@@ -45,12 +45,40 @@ jobs:
             echo "Copied gradle.properties"
           fi
 
-      - name: Fix sora-editor group ID casing in build.gradle.kts
+      - name: Patch app/build.gradle.kts
         run: |
           GRADLE=${{ env.PROJECT_ROOT }}/app/build.gradle.kts
+          # Fix sora-editor group ID casing
           sed -i 's|io.github.rosemoe.sora-editor|io.github.Rosemoe.sora-editor|g' "$GRADLE"
-          echo "Fixed group ID — current sora-editor lines:"
-          grep "sora-editor" "$GRADLE"
+          # Add appcompat dependency if not already present
+          if ! grep -q "appcompat" "$GRADLE"; then
+            sed -i '/debugImplementation("androidx.compose.ui:ui-tooling")/i\    implementation("androidx.appcompat:appcompat:1.6.1")' "$GRADLE"
+          fi
+          echo "Patched build.gradle.kts:"
+          grep -E "sora-editor|appcompat" "$GRADLE"
+
+      - name: Patch themes.xml to use Material theme
+        run: |
+          THEMES=${{ env.PROJECT_ROOT }}/app/src/main/res/values/themes.xml
+          cat > "$THEMES" << 'THEMES_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="Theme.AntiGravityIDE" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+                  <item name="android:windowBackground">@android:color/black</item>
+                  <item name="android:statusBarColor">#252526</item>
+                  <item name="android:navigationBarColor">#1E1E1E</item>
+                  <item name="android:windowLightStatusBar">false</item>
+              </style>
+          </resources>
+          THEMES_EOF
+          echo "Patched themes.xml"
+
+      - name: Add MaterialComponents dependency
+        run: |
+          GRADLE=${{ env.PROJECT_ROOT }}/app/build.gradle.kts
+          if ! grep -q "material\"" "$GRADLE"; then
+            sed -i '/debugImplementation("androidx.compose.ui:ui-tooling")/i\    implementation("com.google.android.material:material:1.11.0")' "$GRADLE"
+          fi
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
