@@ -24,7 +24,7 @@ jobs:
           sed -i 's|io.github.rosemoe.sora-editor:editor:0.23.4|io.github.Rosemoe.sora-editor:editor:0.23.6|g' AntiGravityIDE/app/build.gradle.kts
           sed -i 's|io.github.rosemoe.sora-editor:language-java:0.23.4|io.github.Rosemoe.sora-editor:language-java:0.23.6|g' AntiGravityIDE/app/build.gradle.kts
 
-      - name: Fix themes.xml to use system theme (no extra deps needed)
+      - name: Fix themes.xml
         run: |
           cat > AntiGravityIDE/app/src/main/res/values/themes.xml << 'THEMES_EOF'
           <?xml version="1.0" encoding="utf-8"?>
@@ -41,15 +41,26 @@ jobs:
       - name: Copy gradle.properties
         run: cp gradle.properties AntiGravityIDE/gradle.properties
 
+      - name: Show final build.gradle.kts
+        run: cat AntiGravityIDE/app/build.gradle.kts
+
+      - name: Show final themes.xml
+        run: cat AntiGravityIDE/app/src/main/res/values/themes.xml
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
 
       - name: Build debug APK
         working-directory: AntiGravityIDE
-        run: gradle assembleDebug --stacktrace
+        run: gradle assembleDebug 2>&1 | tee /tmp/build.log; exit ${PIPESTATUS[0]}
+
+      - name: Show error if failed
+        if: failure()
+        run: grep -A 30 "What went wrong" /tmp/build.log || tail -50 /tmp/build.log
 
       - uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: AntiGravityIDE-debug-apk
           path: AntiGravityIDE/app/build/outputs/apk/debug/app-debug.apk
