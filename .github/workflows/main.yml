@@ -19,15 +19,17 @@ jobs:
       - name: Unzip project
         run: unzip -q *.zip
 
-      - name: Fix sora-editor group ID casing
-        run: sed -i 's|io.github.rosemoe.sora-editor|io.github.Rosemoe.sora-editor|g' AntiGravityIDE/app/build.gradle.kts
+      - name: Fix sora-editor groupId and version
+        run: |
+          sed -i 's|io.github.rosemoe.sora-editor:editor:0.23.4|io.github.Rosemoe.sora-editor:editor:0.23.6|g' AntiGravityIDE/app/build.gradle.kts
+          sed -i 's|io.github.rosemoe.sora-editor:language-java:0.23.4|io.github.Rosemoe.sora-editor:language-java:0.23.6|g' AntiGravityIDE/app/build.gradle.kts
 
-      - name: Fix themes.xml
+      - name: Fix themes.xml to use system theme (no extra deps needed)
         run: |
           cat > AntiGravityIDE/app/src/main/res/values/themes.xml << 'THEMES_EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
-              <style name="Theme.AntiGravityIDE" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+              <style name="Theme.AntiGravityIDE" parent="android:Theme.Material.Light.NoActionBar">
                   <item name="android:windowBackground">@android:color/black</item>
                   <item name="android:statusBarColor">#252526</item>
                   <item name="android:navigationBarColor">#1E1E1E</item>
@@ -35,10 +37,6 @@ jobs:
               </style>
           </resources>
           THEMES_EOF
-
-      - name: Add missing dependencies
-        run: |
-          sed -i '/debugImplementation("androidx.compose.ui:ui-tooling")/i\    implementation("androidx.appcompat:appcompat:1.6.1")\n    implementation("com.google.android.material:material:1.11.0")' AntiGravityIDE/app/build.gradle.kts
 
       - name: Copy gradle.properties
         run: cp gradle.properties AntiGravityIDE/gradle.properties
