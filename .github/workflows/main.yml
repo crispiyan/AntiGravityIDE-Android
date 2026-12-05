@@ -31,9 +31,11 @@ jobs:
 
           archive="AntiGravityIDE.zip"
           if [[ ! -f "$archive" ]]; then
-            mapfile -t archives < <(find . -maxdepth 1 -type f -name '*.zip')
-            [[ ${#archives[@]} -eq 1 ]] ||
-              { echo "Expected exactly one ZIP archive"; exit 1; }
+            mapfile -t archives < <(find . -maxdepth 1 -type f -name '*.zip' -print)
+            if [[ ${#archives[@]} -ne 1 ]]; then
+              echo "Expected AntiGravityIDE.zip or exactly one ZIP at repository root." >&2
+              exit 1
+            fi
             archive="${archives[0]}"
           fi
 
@@ -49,15 +51,53 @@ jobs:
               project_root="$candidate"
               break
             fi
-          done < <(find "$destination" -type f \
-            \( -name settings.gradle -o -name settings.gradle.kts \) -print0)
+          done < <(
+            find "$destination" -type f \
+              \( -name settings.gradle -o -name settings.gradle.kts \) -print0
+          )
 
-          [[ -n "$project_root" ]] ||
-            { echo "No Android Gradle project found"; exit 1; }
+          if [[ -z "$project_root" ]]; then
+            echo "Could not find settings.gradle(.kts) and app/build.gradle(.kts) in the ZIP." >&2
+            find "$destination" -maxdepth 5 -type f -print >&2
+            exit 1
+          fi
 
           project_dir="${project_root#"$GITHUB_WORKSPACE"/}"
           echo "dir=$project_dir" >> "$GITHUB_OUTPUT"
           echo "Android project found at: $project_dir"
+
+      - name: Enable AndroidX
+        working-directory: ${{ steps.project.outputs.dir }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("gradle.properties")
+          lines = path.read_text().splitlines() if path.exists() else []
+          settings = {
+              "android.useAndroidX": "true",
+              "android.enableJetifier": "true",
+          }
+
+          output = []
+          written = set()
+          for line in lines:
+              key = line.partition("=")[0].strip()
+              if key in settings:
+                  if key not in written:
+                      output.append(f"{key}={settings[key]}")
+                      written.add(key)
+              else:
+                  output.append(line)
+
+          for key, value in settings.items():
+              if key not in written:
+                  output.append(f"{key}={value}")
+
+          path.write_text("\n".join(output).rstrip() + "\n")
+          PY
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
@@ -98,5 +138,5 @@ jobs:
             grep -A 40 "What went wrong" build-output.log ||
               tail -n 100 build-output.log
           else
-            echo "The Gradle build did not start"
+            echo "The Gradle build did not start. Check the earlier workflow step for the error."
           fi
