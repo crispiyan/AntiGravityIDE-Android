@@ -22,99 +22,59 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
 
-      - name: Extract Android project
+      - name: Extract and locate Android project
+        id: project
+        shell: bash
         run: |
-          set -e
-          unzip -q AntiGravityIDE.zip
-          test -f AntiGravityIDE/settings.gradle.kts
-          test -f AntiGravityIDE/app/build.gradle.kts
-          test -f AntiGravityIDE/gradle/wrapper/gradle-wrapper.properties
+          set -euo pipefail
 
-      - name: Align Kotlin and sora-editor dependencies
-        working-directory: AntiGravityIDE
-        run: |
-          set -e
-
-          sed -i \
-            's/io.github.rosemoe.sora-editor:editor:[0-9.]*[[:space:]"\''\''/]*[[:space:]]*"/io.github.Rosemoe.sora-editor:editor:0.23.6"/g' \
-            app/build.gradle.kts || true
-
-          sed -i \
-            's/io.github.rosemoe.sora-editor:language-java:[0-9.]*[[:space:]"\''\''/]*[[:space:]]*"/io.github.Rosemoe.sora-editor:language-java:0.23.6"/g' \
-            app/build.gradle.kts || true
-
-          sed -i 's/io.github.rosemoe.sora-editor:/io.github.Rosemoe.sora-editor:/g' \
-            app/build.gradle.kts
-
-          if ! grep -q 'kotlin-plugin' app/build.gradle.kts &&
-             ! grep -q 'org.jetbrains.kotlin.android' app/build.gradle.kts; then
-            echo "Unable to determine Kotlin plugin configuration"
+          archive="AntiGravityIDE.zip"
+          if [[ ! -f "$archive" ]]; then
+            mapfile -t archives < <(find . -maxdepth 1 -type f -name '*.zip')
+            [[ ${#archives[@]} -eq 1 ]] || {
+              echo "Expected exactly one ZIP archive"
+              exit 1
+            }
+            archive="${archives[0]}"
           fi
 
-      - name: Pin Kotlin compiler dependencies
-        working-directory: AntiGravityIDE
-        run: |
-          set -e
-          python3 - <<'PY'
-          from pathlib import Path
+          destination="$GITHUB_WORKSPACE/android-project-extracted"
+          mkdir -p "$destination"
+          unzip -q -o "$archive" -d "$destination"
 
-          files = [
-              Path("build.gradle.kts"),
-              Path("app/build.gradle.kts"),
-          ]
+          project_root=""
+          while IFS= read -r -d '' settings_file; do
+            candidate="$(dirname "$settings_file")"
+            if [[ -f "$candidate/app/build.gradle" ||
+                  -f "$candidate/app/build.gradle.kts" ]]; then
+              project_root="$candidate"
+              break
+            fi
+          done < <(find "$destination" -type f \
+            \( -name settings.gradle -o -name settings.gradle.kts \) -print0)
 
-          replacements = {
-              "kotlinVersion": "kotlinVersion",
+          [[ -n "$project_root" ]] || {
+            echo "No valid Android Gradle project found"
+            exit 1
           }
 
-          for path in files:
-              if not path.exists():
-                  continue
+          [[ -f "$project_root/gradlew" ]] || {
+            echo "No Gradle wrapper found"
+            exit 1
+          }
 
-              text = path.read_text()
-
-              # Ensure a Kotlin compiler version compatible with Kotlin 2.1 libraries.
-              text = text.replace('kotlin("jvm") version "1.9.22"', 'kotlin("jvm") version "2.1.21"')
-              text = text.replace('kotlin("jvm") version "1.9.24"', 'kotlin("jvm") version "2.1.21"')
-              text = text.replace('kotlin("android") version "1.9.22"', 'kotlin("android") version "2.1.21"')
-              text = text.replace('kotlin("android") version "1.9.24"', 'kotlin("android") version "2.1.21"')
-              text = text.replace('org.jetbrains.kotlin.android" version "1.9.22"', 'org.jetbrains.kotlin.android" version "2.1.21"')
-              text = text.replace('org.jetbrains.kotlin.android" version "1.9.24"', 'org.jetbrains.kotlin.android" version "2.1.21"')
-
-              path.write_text(text)
-          PY
-
-      - name: Write compatible Gradle properties
-        run: |
-          cp gradle.properties AntiGravityIDE/gradle.properties
-          cat >> AntiGravityIDE/gradle.properties <<'EOF'
-
-          # Keep Kotlin and Android build processes stable on GitHub Actions
-          kotlin.incremental=true
-          kotlin.jvm.target.validation.mode=warning
-          org.gradle.daemon=false
-          EOF
-
-      - name: Validate project structure
-        working-directory: AntiGravityIDE
-        run: |
-          sed -n '1,220p' app/build.gradle.kts
-          sed -n '1,220p' settings.gradle.kts
-          find . -name gradle-wrapper.properties -print
-
-      - name: Set up Gradle 8.7
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.7"
+          chmod +x "$project_root/gradlew"
+          project_dir="${project_root#"$GITHUB_WORKSPACE"/}"
+          echo "dir=$project_dir" >> "$GITHUB_OUTPUT"
 
       - name: Build debug APK
-        working-directory: AntiGravityIDE
+        working-directory: ${{ steps.project.outputs.dir }}
+        shell: bash
         run: |
           set -o pipefail
-          gradle assembleDebug --stacktrace --info 2>&1 | tee build-output.log
-          exit ${PIPESTATUS[0]}
+          ./gradlew --no-daemon assembleDebug --stacktrace 2>&1 |
+            tee build-output.log
 
       - name: Upload debug APK
         if: success()
@@ -122,15 +82,16 @@ jobs:
         with:
           name: AntiGravityIDE-debug-apk
           if-no-files-found: error
-          path: |
-            AntiGravityIDE/app/build/outputs/apk/debug/app-debug.apk
-            AntiGravityIDE/app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.project.outputs.dir }}/app/build/outputs/apk/debug/*.apk
 
       - name: Show build failure
         if: failure()
-        working-directory: AntiGravityIDE
+        working-directory: ${{ steps.project.outputs.dir }}
+        shell: bash
         run: |
-          echo "=== Build failure summary ==="
-          grep -A 40 "What went wrong" build-output.log 2>/dev/null ||
-            tail -n 100 build-output.log 2>/dev/null ||
-            true
+          if [[ -f build-output.log ]]; then
+            grep -A 40 "What went wrong" build-output.log ||
+              tail -n 100 build-output.log
+          else
+            echo "Gradle did not start"
+          fi
