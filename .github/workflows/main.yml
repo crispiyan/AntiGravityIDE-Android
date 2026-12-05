@@ -32,10 +32,8 @@ jobs:
           archive="AntiGravityIDE.zip"
           if [[ ! -f "$archive" ]]; then
             mapfile -t archives < <(find . -maxdepth 1 -type f -name '*.zip')
-            [[ ${#archives[@]} -eq 1 ]] || {
-              echo "Expected exactly one ZIP archive"
-              exit 1
-            }
+            [[ ${#archives[@]} -eq 1 ]] ||
+              { echo "Expected exactly one ZIP archive"; exit 1; }
             archive="${archives[0]}"
           fi
 
@@ -54,19 +52,26 @@ jobs:
           done < <(find "$destination" -type f \
             \( -name settings.gradle -o -name settings.gradle.kts \) -print0)
 
-          [[ -n "$project_root" ]] || {
-            echo "No valid Android Gradle project found"
-            exit 1
-          }
+          [[ -n "$project_root" ]] ||
+            { echo "No Android Gradle project found"; exit 1; }
 
-          [[ -f "$project_root/gradlew" ]] || {
-            echo "No Gradle wrapper found"
-            exit 1
-          }
-
-          chmod +x "$project_root/gradlew"
           project_dir="${project_root#"$GITHUB_WORKSPACE"/}"
           echo "dir=$project_dir" >> "$GITHUB_OUTPUT"
+          echo "Android project found at: $project_dir"
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Generate Gradle wrapper
+        working-directory: ${{ steps.project.outputs.dir }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle wrapper --gradle-version 8.7 --distribution-type bin
+          test -f gradlew
+          chmod +x gradlew
 
       - name: Build debug APK
         working-directory: ${{ steps.project.outputs.dir }}
@@ -93,5 +98,5 @@ jobs:
             grep -A 40 "What went wrong" build-output.log ||
               tail -n 100 build-output.log
           else
-            echo "Gradle did not start"
+            echo "The Gradle build did not start"
           fi
