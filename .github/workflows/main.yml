@@ -31,11 +31,15 @@ jobs:
 
           archive="AntiGravityIDE.zip"
           if [[ ! -f "$archive" ]]; then
-            mapfile -t archives < <(find . -maxdepth 1 -type f -name '*.zip' -print)
+            mapfile -t archives < <(
+              find . -maxdepth 1 -type f -name '*.zip' -print
+            )
+
             if [[ ${#archives[@]} -ne 1 ]]; then
-              echo "Expected AntiGravityIDE.zip or exactly one ZIP at repository root." >&2
+              echo "Expected exactly one ZIP archive" >&2
               exit 1
             fi
+
             archive="${archives[0]}"
           fi
 
@@ -46,6 +50,7 @@ jobs:
           project_root=""
           while IFS= read -r -d '' settings_file; do
             candidate="$(dirname "$settings_file")"
+
             if [[ -f "$candidate/app/build.gradle" ||
                   -f "$candidate/app/build.gradle.kts" ]]; then
               project_root="$candidate"
@@ -57,7 +62,7 @@ jobs:
           )
 
           if [[ -z "$project_root" ]]; then
-            echo "Could not find settings.gradle(.kts) and app/build.gradle(.kts) in the ZIP." >&2
+            echo "Could not find a valid Android Gradle project in the ZIP." >&2
             find "$destination" -maxdepth 5 -type f -print >&2
             exit 1
           fi
@@ -66,37 +71,70 @@ jobs:
           echo "dir=$project_dir" >> "$GITHUB_OUTPUT"
           echo "Android project found at: $project_dir"
 
-      - name: Enable AndroidX
+      - name: Apply AndroidX and Sora Editor fixes
         working-directory: ${{ steps.project.outputs.dir }}
         shell: bash
         run: |
           set -euo pipefail
+
           python3 - <<'PY'
           from pathlib import Path
 
-          path = Path("gradle.properties")
-          lines = path.read_text().splitlines() if path.exists() else []
-          settings = {
+          properties = Path("gradle.properties")
+          lines = properties.read_text().splitlines() if properties.exists() else []
+
+          required = {
               "android.useAndroidX": "true",
               "android.enableJetifier": "true",
           }
 
-          output = []
+          updated = []
           written = set()
+
           for line in lines:
               key = line.partition("=")[0].strip()
-              if key in settings:
+              if key in required:
                   if key not in written:
-                      output.append(f"{key}={settings[key]}")
+                      updated.append(f"{key}={required[key]}")
                       written.add(key)
               else:
-                  output.append(line)
+                  updated.append(line)
 
-          for key, value in settings.items():
+          for key, value in required.items():
               if key not in written:
-                  output.append(f"{key}={value}")
+                  updated.append(f"{key}={value}")
 
-          path.write_text("\n".join(output).rstrip() + "\n")
+          properties.write_text("\n".join(updated).rstrip() + "\n")
+
+          build_files = [
+              Path("build.gradle"),
+              Path("build.gradle.kts"),
+              Path("app/build.gradle"),
+              Path("app/build.gradle.kts"),
+          ]
+
+          for path in build_files:
+              if not path.exists():
+                  continue
+
+              text = path.read_text()
+
+              text = text.replace(
+                  "io.github.rosemoe.sora-editor:",
+                  "io.github.Rosemoe.sora-editor:",
+              )
+
+              text = text.replace(
+                  "io.github.Rosemoe.sora-editor:editor:0.23.4",
+                  "io.github.Rosemoe.sora-editor:editor:0.23.6",
+              )
+
+              text = text.replace(
+                  "io.github.Rosemoe.sora-editor:language-java:0.23.4",
+                  "io.github.Rosemoe.sora-editor:language-java:0.23.6",
+              )
+
+              path.write_text(text)
           PY
 
       - name: Set up Gradle 8.7
@@ -138,5 +176,5 @@ jobs:
             grep -A 40 "What went wrong" build-output.log ||
               tail -n 100 build-output.log
           else
-            echo "The Gradle build did not start. Check the earlier workflow step for the error."
+            echo "The Gradle build did not start."
           fi
